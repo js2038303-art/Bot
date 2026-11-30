@@ -89,7 +89,19 @@ def get_pocketoption_ssid():
         # - Optional isFastHistory field
         # - Any field order in the JSON object
         # - Various session string formats
-        ssid_pattern = r'42\["auth",(\{(?:[^{}]|\{[^}]*\})*\})\]'
+        # Parse the Socket.IO auth packet as JSON, including nested fields.
+        def extract_auth_ssid(payload):
+            marker = '42["auth",'
+            pos = payload.find(marker)
+            if pos < 0:
+                return None
+            try:
+                auth_data, _ = json.JSONDecoder().raw_decode(payload[pos + len(marker):])
+            except json.JSONDecodeError:
+                return None
+            if not isinstance(auth_data, dict) or not auth_data.get("session") or auth_data.get("uid") is None:
+                return None
+            return marker + json.dumps(auth_data, separators=(",", ":")) + "]"
 
         logger.info(f"Navigating to login page: {login_url}")
         driver.get(login_url)
@@ -140,36 +152,25 @@ def get_pocketoption_ssid():
                     or message["message"]["method"] == "Network.webSocketFrameSent"
                 ):
                     websocket_frames_found += 1
-                    payload_data = message["message"]["params"]["response"]["payloadData"]
-                    
-                    # Check if this is an auth-related message
-                    if '"auth"' in payload_data:
+                    # CDP uses params.response.payloadData for both sent and received frames.
+                    frame = message["message"]["params"].get("response") or {}
+                    if frame.get("opcode") != 1:
+                        continue
+                    payload_data = frame.get("payloadData", "")
+                    if not isinstance(payload_data, str):
+                        continue
+
+                    if '["auth",' in payload_data:
                         auth_messages_found += 1
-                        logger.debug(f"Found auth message: {payload_data[:200]}...")
-                    
-                    # Attempt to find the full SSID string using the defined regex pattern.
-                    match = re.search(ssid_pattern, payload_data)
-                    if match:
-                        # Reconstruct the full SSID string
-                        json_part = match.group(1)
-                        found_full_ssid_string = f'42["auth",{json_part}]'
-                        
-                        # Validate that it contains required fields
-                        try:
-                            data = json.loads(json_part)
-                            if "session" in data and "uid" in data:
-                                logger.info(
-                                    f"Found valid SSID string in WebSocket payload"
-                                )
-                                logger.info(f"SSID preview: 42[\"auth\",{{\"session\":\"***\",\"uid\":{data.get('uid')},\"isDemo\":{data.get('isDemo', 'N/A')},...}}]")
-                                # Break after finding the first valid match
-                                break
-                            else:
-                                logger.warning(f"Found auth message but missing required fields: {list(data.keys())}")
-                                found_full_ssid_string = None
-                        except json.JSONDecodeError as e:
-                            logger.warning(f"Found auth pattern but invalid JSON: {e}")
-                            found_full_ssid_string = None
+                        logger.debug("Found a PocketOption auth WebSocket message.")
+
+                    candidate = extract_auth_ssid(payload_data)
+                    if candidate:
+                        found_full_ssid_string = candidate
+                        auth_data = json.loads(candidate[len('42["auth",'):-1])
+                        logger.info("Found valid SSID string in WebSocket payload.")
+                        logger.info("SSID preview: auth packet found; session value hidden.")
+                        break
             except Exception as e:
                 logger.debug(f"Error processing log entry: {e}")
                 continue
