@@ -1,7 +1,6 @@
 import os
 import json
 import time
-import re
 import logging
 from typing import cast, List, Dict, Any
 from selenium.webdriver.support.ui import WebDriverWait
@@ -83,11 +82,6 @@ def get_pocketoption_ssid():
         cabinet_base_url = "https://pocketoption.com/en/cabinet"
         target_cabinet_url = "https://pocketoption.com/en/cabinet/demo-quick-high-low/"
         
-        # Flexible regex pattern to capture auth messages in various formats
-        # This pattern handles:
-        # - Optional isFastHistory field
-        # - Any field order in the JSON object
-        # - Various session string formats
         # Parse the Socket.IO auth packet as JSON, including nested fields.
         def extract_auth_ssid(payload):
             marker = '42["auth",'
@@ -166,7 +160,6 @@ def get_pocketoption_ssid():
                     candidate = extract_auth_ssid(payload_data)
                     if candidate:
                         found_full_ssid_string = candidate
-                        auth_data = json.loads(candidate[len('42["auth",'):-1])
                         logger.info("Found valid SSID string in WebSocket payload.")
                         logger.info("SSID preview: auth packet found; session value hidden.")
                         break
