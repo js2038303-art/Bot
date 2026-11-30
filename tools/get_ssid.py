@@ -31,20 +31,19 @@ def save_to_env(key: str, value: str):
     lines = []
     found = False
 
-    # Read existing .env file content
+    # Accept both KEY=value and KEY = value in existing .env files.
     if os.path.exists(env_path):
-        with open(env_path, "r") as f:
-            for line in f:
-                if line.strip().startswith(f"{key}="):
-                    # Update existing key
-                    lines.append(f'{key}="{value}"\n')
+        with open(env_path, "r", encoding="utf-8") as env_file:
+            for line in env_file:
+                name, separator, _ = line.partition("=")
+                if separator and name.strip() == key:
+                    lines.append(f"{key}={json.dumps(value)}\n")
                     found = True
                 else:
                     lines.append(line)
 
     if not found:
-        # Add new key if not found
-        lines.append(f'{key}="{value}"\n')
+        lines.append(f"{key}={json.dumps(value)}\n")
 
     # Write updated content back to .env file
     with open(env_path, "w") as f:
